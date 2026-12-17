@@ -1,0 +1,106 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>فرن أولاد حمودة</title>
+<style>:root{color-scheme:light dark;--a:#a8551a}*{box-sizing:border-box}body{font:16px system-ui;max-width:520px;margin:auto;padding:12px}h1,h2{color:var(--a)}h1{font-size:22px}h2{font-size:17px}
+input,select,button{font:inherit;width:100%;padding:10px;margin:4px 0;border:1px solid #8886;border-radius:8px}button{background:var(--a);color:#fff}nav{display:flex;gap:4px}.c{border:1px solid #8886;border-radius:12px;padding:12px;margin:8px 0}</style></head>
+<body><h1>🍞 فرن أولاد حمودة</h1><p id="msg"></p><div id="app">بيحمّل…</div>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore-compat.js"></script>
+<script>
+// ====== عدّل هنا بس ======
+const CONFIG={apiKey:"AIzaSyCPVi8rhPe4f4NwXCyvn5h0GaHj_qJMoFA",authDomain:"furn-hamouda.firebaseapp.com",projectId:"furn-hamouda",appId:"1:497275694368:web:694686336c0c191fbc3b45"};
+const OWNER="asedoemad@gmail.com";
+const TOPIC="furn-hamouda-5530eea7ed3a1213";
+// =========================
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const say=t=>$('msg').textContent=t;
+const iso=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const num=i=>Math.max(0,Number($(i).value)||0),money=v=>(Math.round(v*100)/100).toLocaleString('ar-EG')+' ج';
+const due=o=>(o.q-o.ret)*o.price,mail=c=>'c'+c+'@furn.local';
+firebase.initializeApp(CONFIG);
+const auth=firebase.auth(),db=firebase.firestore();
+let owner=false,uid,me,tab='orders',day=iso(),period='day',D={orders:[],open:[],expenses:[],clients:[]},subs=[],range=[];
+const inp=(i,p,t='text',v='')=>`<label>${p}<input id="${i}" type="${t}" value="${esc(v)}" ${t==='number'?'min="0" step="any"':''}></label>`;
+const btn=(a,l,v='')=>`<button data-a="${a}" data-v="${esc(v)}">${l}</button>`;
+const box=h=>`<div class="c">${h}</div>`;
+const watch=(k,q)=>q.onSnapshot(s=>{D[k]=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>say('⚠️ مشكلة في قراءة البيانات'));
+const stop=()=>{subs.forEach(f=>f());subs=[];range=[]};
+function watchRange(){
+ range.forEach(f=>f());const k=day.slice(0,{day:10,month:7,year:4}[tab==='rep'?period:'day']);
+ D.orders=[];D.expenses=[];
+ const q=c=>db.collection(c).where('d','>=',k).where('d','<=',k+'\uf8ff');
+ range=[watch('orders',q('orders')),watch('expenses',q('expenses'))];
+}
+auth.onAuthStateChanged(u=>{
+ stop();me=null;D={orders:[],open:[],expenses:[],clients:[]};
+ if(!u)return render();
+ uid=u.uid;owner=u.email===OWNER.toLowerCase();
+ if(owner){subs=[watch('clients',db.collection('clients')),watch('open',db.collection('orders').where('open','==',true))];watchRange()}
+ else subs=[db.doc('clients/'+uid).onSnapshot(s=>{me=s.data();render()}),watch('open',db.collection('orders').where('c','==',uid).where('open','==',true))];
+ render();
+});
+const bal=c=>D.open.filter(o=>o.c===c).reduce((s,o)=>s+due(o)-o.paid,0);
+function render(){
+ // منع مسح اللي بتكتبه لما البيانات تتحدث
+ const kept=[...document.querySelectorAll('input[id],select[id]')].filter(e=>e.dataset.dirty).map(e=>[e.id,e.value]);
+ let h='';
+ if(!auth.currentUser)h=box(inp('code','رقم العميل أو إيميل صاحب الفرن')+inp('pass','الرقم السري','password')+btn('login','دخول'));
+ else if(!owner){
+  h=me?box(`<h2>${esc(me.name)}</h2>${inp('q','عدد الأرغفة','number')}${btn('order','اطلب العيش')}<p>الباقي عليك: <b>${money(bal(uid))}</b></p>`):box('الحساب ده مش متفعل.');
+  h+=btn('out','خروج');
+ }else{
+  h=`<nav>${btn('tab','الطلبات','orders')}${btn('tab','المصاريف','exp')}${btn('tab','الحساب','rep')}${btn('tab','العملاء','cl')}</nav>`;
+  if(tab!=='cl')h+=inp('day','التاريخ','date',day);
+  const who=`<select id="who">${D.clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>`;
+  if(tab==='orders'){
+   h+=box('عيش اليوم: <b>'+D.orders.reduce((s,o)=>s+o.q,0)+' رغيف</b>')+D.orders.map(o=>box(`<h2>${esc(o.name)}: ${o.q} رغيف</h2>المطلوب ${money(due(o))} · كل اللي عليه ${money(bal(o.c))}${inp('r'+o.id,'المرتجع','number',o.ret)}${inp('p'+o.id,'المدفوع','number',o.paid)}${btn('close','سجّل الحساب',o.id)}`)).join('')+box(who+inp('q','عدد الأرغفة','number')+btn('order','ضيف طلب'));
+  }else if(tab==='exp'){
+   h+=box(`<select id="cat">${['دقيق','خميرة وملح','مية','كهربا','غاز','عمال','إيجار','صيانة','أخرى'].map(x=>`<option>${x}</option>`).join('')}</select>${inp('amt','المبلغ','number')}${btn('exp','ضيف مصروف')}`)+box(D.expenses.map(e=>`<p>${esc(e.cat)}: ${money(e.a)} ${btn('dele','امسح',e.id)}</p>`).join('')||'مفيش مصاريف.');
+  }else if(tab==='rep'){
+   const s=D.orders.reduce((t,o)=>t+due(o),0),p=D.orders.reduce((t,o)=>t+o.paid,0),x=D.expenses.reduce((t,e)=>t+e.a,0),cats={};
+   D.expenses.forEach(e=>cats[e.cat]=(cats[e.cat]||0)+e.a);
+   h+=`<nav>${btn('period','يومي','day')}${btn('period','شهري','month')}${btn('period','سنوي','year')}</nav>`+box(`<h2>${{day:'اليوم',month:'الشهر',year:'السنة'}[period]}</h2>المبيعات: ${money(s)}<br>المرتجع: ${D.orders.reduce((t,o)=>t+o.ret,0)} رغيف<br>المتحصّل: ${money(p)}<br>المصاريف: ${money(x)}<br><b>المكسب: ${money(s-x)}</b><br>الفلوس (متحصّل − مصاريف): ${money(p-x)}`)+box(Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k)}: ${money(v)}`).join('<br>')||'مفيش مصاريف.');
+  }else{
+   h+=box(inp('cn','الاسم')+'<select id="ct"><option>مطعم</option><option>فرشة</option></select>'+inp('cc','رقم العميل (أرقام، مثلاً تليفونه)','tel')+inp('cp','الرقم السري (6 أرقام على الأقل)')+inp('pr','سعر الرغيف','number',1.5)+btn('add','ضيف عميل'))+D.clients.map(c=>box(`${esc(c.name)} (${esc(c.type)}) · رقمه ${esc(c.code)}<br>عليه ${money(bal(c.id))} · الرغيف ${money(c.price)} ${btn('delc','امسح العميل',c.id)}`)).join('');
+  }
+  h+=btn('out','خروج');
+ }
+ $('app').innerHTML=h;
+ kept.forEach(([i,v])=>{if($(i)){$(i).value=v;$(i).dataset.dirty=1}});
+}
+const clean=()=>document.querySelectorAll('[data-dirty]').forEach(e=>delete e.dataset.dirty);
+document.addEventListener('input',e=>e.target.dataset.dirty=1);
+document.addEventListener('change',e=>{if(e.target.id==='day'&&e.target.value){day=e.target.value;clean();watchRange();render()}});
+let armed='';
+document.addEventListener('click',async ev=>{
+ const b=ev.target.closest('[data-a]');if(!b)return;const {a,v}=b.dataset;say('');
+ if(a.startsWith('del')&&armed!==v){armed=v;b.textContent='دوس تاني للتأكيد';return}
+ b.disabled=true;
+ try{
+  if(a==='login'){const c=$('code').value.trim();await auth.signInWithEmailAndPassword(c.includes('@')?c:mail(c),$('pass').value)}
+  else if(a==='out')await auth.signOut();
+  else if(a==='tab'||a==='period'){if(a==='tab')tab=v;else period=v;clean();watchRange()}
+  else if(a==='order'){
+   const q=Math.floor(num('q')),c=owner?$('who').value:uid,info=owner?D.clients.find(x=>x.id===c):me;
+   if(!q||!info)throw 0;
+   await db.collection('orders').add({c,name:info.name,q,d:owner?day:iso(),price:info.price,ret:0,paid:0,open:true});
+   clean();$('q').value='';say('✅ الطلب وصل');
+   if(!owner)fetch('https://ntfy.sh/'+TOPIC,{method:'POST',body:`${info.name} طلب ${q} رغيف`}).then(r=>{if(!r.ok)throw 0}).catch(()=>say('الطلب اتسجل بس الإشعار ما اتبعتش، كلّم الفرن'));
+  }else if(a==='close'){
+   const o=D.orders.find(x=>x.id===v),ret=Math.min(o.q,num('r'+v)),paid=num('p'+v);
+   await db.doc('orders/'+v).update({ret,paid,open:Math.abs((o.q-ret)*o.price-paid)>0.001});clean();say('✅ اتسجل');
+  }else if(a==='exp'){if(!num('amt'))throw 0;await db.collection('expenses').add({d:day,cat:$('cat').value,a:num('amt')});clean();$('amt').value=''}
+  else if(a==='dele')await db.doc('expenses/'+v).delete();
+  else if(a==='delc')await db.doc('clients/'+v).delete();
+  else if(a==='add'){
+   const name=$('cn').value.trim(),code=$('cc').value.trim(),pass=$('cp').value;
+   if(!name||!code||pass.length<6||!num('pr'))throw 0;
+   const maker=firebase.apps.find(x=>x.name==='maker')||firebase.initializeApp(CONFIG,'maker');
+   await maker.auth().setPersistence('none');
+   const r=await maker.auth().createUserWithEmailAndPassword(mail(code),pass);
+   await db.doc('clients/'+r.user.uid).set({name,code,type:$('ct').value,price:num('pr')});
+   await maker.auth().signOut();clean();say('✅ العميل اتضاف');
+  }
+ }catch(e){say('⚠️ ما تمش: راجع البيانات والإنترنت')}
+ b.disabled=false;
+});
+</script></body></html>
